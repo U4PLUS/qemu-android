@@ -75,13 +75,24 @@ cp COPYING "$OUT_DIR/COPYING"
 
 # Firmware blobs (SeaBIOS, VGA option ROM, linuxboot, ...). QEMU refuses to
 # start a PC machine without them; the app passes -L <prefix>/share/qemu.
-# Only the x86 blobs are taken so the package stays small.
-if [ -d build/pc-bios ]; then BIOS_DIR=build/pc-bios; else BIOS_DIR="$SRC_DIR/pc-bios"; fi
+# The release tarball ships them prebuilt in pc-bios/ (build/pc-bios is an
+# empty meson artefact and must not be preferred).
+BIOS_SRC=""
+for d in "$SRC_DIR/pc-bios" build/pc-bios; do
+    if [ -e "$d/bios-256k.bin" ]; then BIOS_SRC="$d"; break; fi
+done
+if [ -z "$BIOS_SRC" ]; then
+    echo "ERROR: no pc-bios directory with bios-256k.bin found" >&2
+    exit 1
+fi
+echo "==> firmware from $BIOS_SRC"
 mkdir -p "$OUT_DIR/share/qemu"
 for f in bios-256k.bin bios.bin vgabios-stdvga.bin vgabios.bin vgabios-virtio.bin \
          vgabios-cirrus.bin vgabios-qxl.bin vgabios-vmware.bin vgabios-bochs-display.bin \
-         linuxboot.bin linuxboot_dma.bin multiboot.bin pvh.bin kvmvapic.bin sgabios.bin; do
-    [ -e "$BIOS_DIR/$f" ] && cp -a "$BIOS_DIR/$f" "$OUT_DIR/share/qemu/"
+         linuxboot.bin linuxboot_dma.bin multiboot.bin multiboot_dma.bin pvh.bin \
+         kvmvapic.bin sgabios.bin \
+         efi-e1000.rom efi-e1000e.rom efi-rtl8139.rom efi-virtio.rom efi-vmxnet3.rom; do
+    [ -e "$BIOS_SRC/$f" ] && cp -a "$BIOS_SRC/$f" "$OUT_DIR/share/qemu/"
 done
 ls -l "$OUT_DIR/share/qemu/"
 
