@@ -16,7 +16,7 @@ apk add --no-cache \
     build-base meson ninja python3 perl bash flex bison pkgconf \
     glib-dev glib-static gettext-static pixman-dev pixman-static \
     zlib-dev zlib-static pcre2-dev libffi-dev \
-    linux-headers diffutils file tar xz curl ca-certificates
+    linux-headers diffutils file tar xz curl ca-certificates git dtc-dev
 
 rm -rf "$SRC_DIR"
 mkdir -p "$SRC_DIR"
@@ -42,6 +42,7 @@ echo "==> configure"
     --disable-opengl \
     --disable-virglrenderer \
     --disable-curl \
+    --disable-curses \
     --disable-capstone
 
 echo "==> build"
@@ -59,7 +60,7 @@ cp COPYING "$OUT_DIR/COPYING"
     echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "build_host: $(uname -m) alpine $(cat /etc/alpine-release)"
     echo "libc: musl (static)"
-    echo "configure: --target-list=x86_64-softmmu --static --disable-docs --disable-guest-agent --disable-gtk --disable-sdl --disable-vnc --disable-spice --disable-opengl --disable-virglrenderer --disable-curl --disable-capstone"
+    echo "configure: --target-list=x86_64-softmmu --static --disable-docs --disable-guest-agent --disable-gtk --disable-sdl --disable-vnc --disable-spice --disable-opengl --disable-virglrenderer --disable-curl --disable-curses --disable-capstone"
 } > "$OUT_DIR/BUILD-INFO"
 
 { cd "$OUT_DIR" && sha256sum bin/qemu-system-x86_64 bin/qemu-img; } >> "$OUT_DIR/BUILD-INFO"
