@@ -9,7 +9,7 @@ serial console, so `systemd` and Docker finally work.
 * host: Android arm64 / `aarch64-linux-musl`, fully static — one binary, no
   bundled `.so`, no loader tricks, executable straight from the app sandbox
 * guest: `x86_64-softmmu` only
-* budget: the whole `out/` tree stays **under 30 MiB**
+* size: the whole `out/` tree targets **≈30 MiB** (a soft goal, hard cap 35 MiB)
 * no graphics, no audio, no USB: serial console (`-nographic`) is the interface
 
 ## Build
