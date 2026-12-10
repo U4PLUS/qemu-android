@@ -15,7 +15,7 @@ echo "==> QEMU $QEMU_VERSION"
 apk add --no-cache \
     build-base meson ninja python3 perl bash flex bison pkgconf \
     glib-dev glib-static gettext-static pixman-dev pixman-static \
-    zlib-dev zlib-static pcre2-dev pcre2-static libffi-dev \
+    zlib-dev zlib-static pcre2-dev libffi-dev \
     bzip2-static util-linux-static \
     linux-headers diffutils file tar xz curl ca-certificates git dtc-dev
 
@@ -46,6 +46,22 @@ tar -xzf /tmp/libslirp.tar.gz -C /tmp
 # meson's default prefix is /usr/local, which QEMU's pkg-config search may not
 # cover; --prefix=/usr puts both the archive and slirp.pc where it looks.
 test -f /usr/lib/libslirp.a
+
+# Alpine's pcre2-static archive is built without -fPIC, which makes the final
+# -static link fail with "read-only segment has dynamic relocations". Build a
+# PIC static pcre2 for glib instead.
+echo "==> building static pcre2 (PIC)"
+PCRE2_VERSION=10.45
+rm -rf "/tmp/pcre2-$PCRE2_VERSION"
+curl -fsSL "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-$PCRE2_VERSION/pcre2-$PCRE2_VERSION.tar.gz" -o /tmp/pcre2.tar.gz
+tar -xzf /tmp/pcre2.tar.gz -C /tmp
+(
+    cd "/tmp/pcre2-$PCRE2_VERSION"
+    ./configure --disable-shared --enable-static --with-pic --prefix=/usr
+    make -j"$(nproc)"
+    make install
+)
+test -f /usr/lib/libpcre2-8.a
 
 rm -rf "$SRC_DIR"
 mkdir -p "$SRC_DIR"
