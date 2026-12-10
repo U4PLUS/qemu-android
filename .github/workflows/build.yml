@@ -41,6 +41,14 @@ jobs:
           ./out/bin/qemu-system-x86_64 -machine help | head -5
           ./out/bin/qemu-img --version
           file out/bin/qemu-system-x86_64
+          # User-mode networking must be compiled in: without static libslirp
+          # QEMU fails at startup with "network backend 'user' is not compiled".
+          timeout 5 ./out/bin/qemu-system-x86_64 -M pc -m 64 -display none \
+            -serial none -monitor none -netdev user,id=n0 \
+            -device virtio-net-pci,netdev=n0 -S > /tmp/netuser.log 2>&1 || true
+          if grep -qi "not compiled\|not supported" /tmp/netuser.log; then
+            cat /tmp/netuser.log; exit 1
+          fi
 
       - name: Package
         run: |

@@ -27,6 +27,23 @@ tar -xzf /tmp/dtc.tar.gz -C /tmp
 make -C /tmp/dtc-1.7.2 NO_PYTHON=1 NO_VALGRIND=1 libfdt
 cp /tmp/dtc-1.7.2/libfdt/libfdt.a /usr/lib/
 
+# Alpine only ships libslirp as a shared library, so QEMU would silently build
+# without user-mode networking (-netdev user) and every VM start would fail
+# with "network backend 'user' is not compiled into this binary". Build a
+# static libslirp and let meson find it.
+echo "==> building static libslirp"
+SLIRP_VERSION=4.9.1
+rm -rf "/tmp/libslirp-$SLIRP_VERSION"
+curl -fsSL "https://gitlab.freedesktop.org/slirp/libslirp/-/archive/v$SLIRP_VERSION/libslirp-v$SLIRP_VERSION.tar.gz" -o /tmp/libslirp.tar.gz
+tar -xzf /tmp/libslirp.tar.gz -C /tmp
+(
+    cd "/tmp/libslirp-v$SLIRP_VERSION"
+    meson setup build --buildtype=release --default-library=static
+    ninja -C build
+    ninja -C build install
+)
+test -f /usr/lib/libslirp.a
+
 rm -rf "$SRC_DIR"
 mkdir -p "$SRC_DIR"
 echo "==> fetching source"
@@ -43,6 +60,7 @@ echo "==> configure"
     --target-list=x86_64-softmmu \
     --static \
     --disable-pie \
+    --enable-slirp \
     --disable-docs \
     --disable-guest-agent \
     --disable-gtk \
