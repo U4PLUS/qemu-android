@@ -1,0 +1,60 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      qemu_version:
+        description: 'QEMU version'
+        required: false
+        default: '9.2.3'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # Native arm64 runner: no QEMU-user emulation, so the build is fast.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Environment
+        run: |
+          echo "QEMU_VERSION=${{ github.event.inputs.qemu_version || '9.2.3' }}" >> "$GITHUB_ENV"
+          docker version --format '{{.Server.Arch}}'
+
+      - name: Build static QEMU (aarch64 Alpine container)
+        run: |
+          docker run --rm \
+            -v "$PWD:/src" \
+            -w /src \
+            -e QEMU_VERSION \
+            alpine:3.21 \
+            sh scripts/build.sh
+
+      - name: Smoke test
+        run: |
+          ./out/bin/qemu-system-x86_64 --version
+          ./out/bin/qemu-system-x86_64 -machine help | head -5
+          ./out/bin/qemu-img --version
+          file out/bin/qemu-system-x86_64
+
+      - name: Package
+        run: |
+          tar -czf "qemu-$QEMU_VERSION-aarch64-android.tar.gz" -C out .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qemu-aarch64-android
+          path: qemu-*-aarch64-android.tar.gz
+          if-no-files-found: error
+
+      - name: Publish tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: qemu-*-aarch64-android.tar.gz
+          generate_release_notes: true
