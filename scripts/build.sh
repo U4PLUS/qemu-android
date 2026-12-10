@@ -60,8 +60,8 @@ make -j"$(nproc)" qemu-system-x86_64 qemu-img
 echo "==> install"
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/bin"
-strip qemu-system-x86_64 qemu-img
-cp qemu-system-x86_64 qemu-img "$OUT_DIR/bin/"
+strip build/qemu-system-x86_64 build/qemu-img
+cp build/qemu-system-x86_64 build/qemu-img "$OUT_DIR/bin/"
 cp COPYING "$OUT_DIR/COPYING"
 
 {
