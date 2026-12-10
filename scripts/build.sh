@@ -38,10 +38,12 @@ curl -fsSL "https://gitlab.freedesktop.org/slirp/libslirp/-/archive/v$SLIRP_VERS
 tar -xzf /tmp/libslirp.tar.gz -C /tmp
 (
     cd "/tmp/libslirp-v$SLIRP_VERSION"
-    meson setup build --buildtype=release --default-library=static
+    meson setup build --buildtype=release --default-library=static --prefix=/usr
     ninja -C build
     ninja -C build install
 )
+# meson's default prefix is /usr/local, which QEMU's pkg-config search may not
+# cover; --prefix=/usr puts both the archive and slirp.pc where it looks.
 test -f /usr/lib/libslirp.a
 
 rm -rf "$SRC_DIR"
