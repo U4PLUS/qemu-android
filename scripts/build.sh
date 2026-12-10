@@ -15,7 +15,8 @@ echo "==> QEMU $QEMU_VERSION"
 apk add --no-cache \
     build-base meson ninja python3 perl bash flex bison pkgconf \
     glib-dev glib-static gettext-static pixman-dev pixman-static \
-    zlib-dev zlib-static pcre2-dev libffi-dev bzip2-static util-linux-static \
+    zlib-dev zlib-static pcre2-dev pcre2-static libffi-dev libffi-static \
+    bzip2-static util-linux-static \
     linux-headers diffutils file tar xz curl ca-certificates git dtc-dev
 
 # Alpine has no static libfdt package; build it so the final -static link does
