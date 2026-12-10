@@ -15,8 +15,17 @@ echo "==> QEMU $QEMU_VERSION"
 apk add --no-cache \
     build-base meson ninja python3 perl bash flex bison pkgconf \
     glib-dev glib-static gettext-static pixman-dev pixman-static \
-    zlib-dev zlib-static pcre2-dev libffi-dev \
+    zlib-dev zlib-static pcre2-dev libffi-dev bzip2-static util-linux-static \
     linux-headers diffutils file tar xz curl ca-certificates git dtc-dev
+
+# Alpine has no static libfdt package; build it so the final -static link does
+# not try to pull in libfdt.so.
+echo "==> building static libfdt"
+rm -rf /tmp/dtc-1.7.2
+curl -fsSL "https://github.com/dgibson/dtc/archive/refs/tags/v1.7.2.tar.gz" -o /tmp/dtc.tar.gz
+tar -xzf /tmp/dtc.tar.gz -C /tmp
+make -C /tmp/dtc-1.7.2 NO_PYTHON=1 NO_VALGRIND=1 libfdt
+cp /tmp/dtc-1.7.2/libfdt/libfdt.a /usr/lib/
 
 rm -rf "$SRC_DIR"
 mkdir -p "$SRC_DIR"
