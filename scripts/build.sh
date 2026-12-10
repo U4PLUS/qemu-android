@@ -42,6 +42,7 @@ echo "==> configure"
 ./configure \
     --target-list=x86_64-softmmu \
     --static \
+    --disable-pie \
     --disable-docs \
     --disable-guest-agent \
     --disable-gtk \
@@ -52,7 +53,17 @@ echo "==> configure"
     --disable-virglrenderer \
     --disable-curl \
     --disable-curses \
-    --disable-capstone
+    --disable-capstone \
+    --disable-tpm \
+    --disable-numa \
+    --disable-linux-io-uring \
+    --disable-vhost-user \
+    --disable-vhost-vdpa \
+    --disable-vhost-kernel \
+    --disable-vhost-net \
+    --disable-vhost-crypto \
+    --disable-vhost-scsi \
+    --disable-vhost-vsock
 
 echo "==> build"
 make -j"$(nproc)" qemu-system-x86_64 qemu-img
@@ -69,7 +80,7 @@ cp COPYING "$OUT_DIR/COPYING"
     echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "build_host: $(uname -m) alpine $(cat /etc/alpine-release)"
     echo "libc: musl (static)"
-    echo "configure: --target-list=x86_64-softmmu --static --disable-docs --disable-guest-agent --disable-gtk --disable-sdl --disable-vnc --disable-spice --disable-opengl --disable-virglrenderer --disable-curl --disable-curses --disable-capstone"
+    echo "configure: --target-list=x86_64-softmmu --static --disable-docs --disable-guest-agent --disable-gtk --disable-sdl --disable-vnc --disable-spice --disable-opengl --disable-virglrenderer --disable-curl --disable-curses --disable-capstone --disable-tpm --disable-numa --disable-linux-io-uring --disable-vhost-user --disable-vhost-vdpa --disable-vhost-kernel --disable-vhost-net --disable-vhost-crypto --disable-vhost-scsi --disable-vhost-vsock"
 } > "$OUT_DIR/BUILD-INFO"
 
 { cd "$OUT_DIR" && sha256sum bin/qemu-system-x86_64 bin/qemu-img; } >> "$OUT_DIR/BUILD-INFO"
