@@ -9,7 +9,7 @@ on:
       qemu_version:
         description: 'QEMU version'
         required: false
-        default: '9.2.3'
+        default: '11.1.4'
 
 permissions:
   contents: write
@@ -23,7 +23,7 @@ jobs:
 
       - name: Environment
         run: |
-          echo "QEMU_VERSION=${{ github.event.inputs.qemu_version || '9.2.3' }}" >> "$GITHUB_ENV"
+          echo "QEMU_VERSION=${{ github.event.inputs.qemu_version || '11.1.4' }}" >> "$GITHUB_ENV"
           docker version --format '{{.Server.Arch}}'
 
       - name: Build static QEMU (aarch64 Alpine container)
@@ -32,7 +32,7 @@ jobs:
             -v "$PWD:/src" \
             -w /src \
             -e QEMU_VERSION \
-            alpine:3.21 \
+            alpine:3.25 \
             sh scripts/build.sh
 
       - name: Smoke test
@@ -49,6 +49,42 @@ jobs:
           if grep -qi "not compiled\|not supported" /tmp/netuser.log; then
             cat /tmp/netuser.log; exit 1
           fi
+
+      - name: Boot smoke test (Alpine virt ISO)
+        run: |
+          # Same argv as the app: if the guest never reaches the login prompt the
+          # release must not be published.
+          base=https://mirrors.tuna.tsinghua.edu.cn/alpine/latest-stable/releases/x86_64
+          file=$(curl -fsSL --retry 5 "$base/latest-releases.yaml" \
+                 | awk '/flavor: alpine-virt/{f=1} f&&/^  file:/{print $2; exit}')
+          echo "iso: $file"
+          curl -fsSL --retry 5 -o alpine.iso "$base/$file"
+          ls -l alpine.iso
+
+          ./out/bin/qemu-img create -f qcow2 disk.qcow2 8G
+          rm -f serial.log
+          ./out/bin/qemu-system-x86_64 -L out/share/qemu -M pc -cpu max -m 1024 \
+            -smp 2 -accel tcg,thread=multi -display none -serial file:serial.log \
+            -monitor none -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+            -drive file=disk.qcow2,if=virtio,format=qcow2 \
+            -cdrom alpine.iso -boot d > stderr.log 2>&1 &
+          pid=$!
+
+          ok=""
+          for i in $(seq 1 40); do
+            sleep 10
+            if grep -q "localhost login:" serial.log 2>/dev/null; then ok=1; break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then echo "qemu exited early"; break; fi
+            echo "  ${i}0s: $(wc -c < serial.log) bytes"
+          done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+
+          echo "--- serial ---"
+          tail -20 serial.log || true
+          echo "--- stderr ---"
+          tail -20 stderr.log || true
+          [ "$ok" = 1 ] || { echo "ERROR: guest never reached the login prompt" >&2; exit 1; }
 
       - name: Package
         run: |

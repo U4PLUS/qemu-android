@@ -6,7 +6,7 @@
 # no ld.so dance) when the app execs it from its private directory.
 set -eu
 
-QEMU_VERSION="${QEMU_VERSION:-9.2.3}"
+QEMU_VERSION="${QEMU_VERSION:-11.1.4}"
 OUT_DIR="${OUT_DIR:-/src/out}"
 SRC_DIR="/tmp/qemu-$QEMU_VERSION"
 
@@ -54,9 +54,11 @@ tar -xJf /tmp/qemu.tar.xz -C "$SRC_DIR" --strip-components=1
 
 cd "$SRC_DIR"
 
-# Keep the feature set small: system emulation only, one target, no UI, no
-# network block backends. Anything that needs a library we do not install is
-# auto-disabled by configure.
+# Trim only what this app cannot use (GUI front-ends, docs, disassembler in the
+# monitor, libcurl/tpm) instead of cutting device models: a stripped-down build
+# is what made the 9.2.3 package fragile in the first place. Everything else
+# stays at QEMU's defaults so PC machines, storage and networking behave exactly
+# like upstream.
 echo "==> configure"
 ./configure \
     --target-list=x86_64-softmmu \
@@ -69,19 +71,11 @@ echo "==> configure"
     --disable-sdl \
     --disable-vnc \
     --disable-spice \
-    --disable-opengl \
-    --disable-virglrenderer \
-    --disable-curl \
     --disable-curses \
     --disable-capstone \
+    --disable-curl \
     --disable-tpm \
-    --disable-numa \
-    --disable-linux-io-uring \
-    --disable-vhost-user \
-    --disable-vhost-vdpa \
-    --disable-vhost-kernel \
-    --disable-vhost-net \
-    --disable-vhost-crypto
+    --disable-werror
 
 echo "==> build"
 make -j"$(nproc)" qemu-system-x86_64 qemu-img
@@ -121,7 +115,7 @@ ls -l "$OUT_DIR/share/qemu/"
     echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "build_host: $(uname -m) alpine $(cat /etc/alpine-release)"
     echo "libc: musl (static)"
-    echo "configure: --target-list=x86_64-softmmu --static --disable-docs --disable-guest-agent --disable-gtk --disable-sdl --disable-vnc --disable-spice --disable-opengl --disable-virglrenderer --disable-curl --disable-curses --disable-capstone --disable-tpm --disable-numa --disable-linux-io-uring --disable-vhost-user --disable-vhost-vdpa --disable-vhost-kernel --disable-vhost-net --disable-vhost-crypto"
+    echo "configure: --target-list=x86_64-softmmu --static --disable-pie --enable-slirp --disable-docs --disable-guest-agent --disable-gtk --disable-sdl --disable-vnc --disable-spice --disable-curses --disable-capstone --disable-curl --disable-tpm --disable-werror"
 } > "$OUT_DIR/BUILD-INFO"
 
 { cd "$OUT_DIR" && sha256sum bin/qemu-system-x86_64 bin/qemu-img; } >> "$OUT_DIR/BUILD-INFO"
@@ -131,14 +125,14 @@ du -sh "$OUT_DIR" "$OUT_DIR"/bin/*
 cat "$OUT_DIR/BUILD-INFO"
 
 SIZE_KIB=$(du -sk "$OUT_DIR" | cut -f1)
-# 30 MiB is the goal, not a hard limit: warn above it, fail only on runaway
-# growth (35 MiB).
-if [ "$SIZE_KIB" -gt 35840 ]; then
-    echo "ERROR: package is ${SIZE_KIB} KiB, hard limit is 35 MiB" >&2
+# A full-featured build is bigger than the old stripped one; that is a trade the
+# project accepts so the emulator behaves like upstream QEMU.
+if [ "$SIZE_KIB" -gt 49152 ]; then
+    echo "ERROR: package is ${SIZE_KIB} KiB, hard limit is 48 MiB" >&2
     exit 1
 fi
-if [ "$SIZE_KIB" -gt 30720 ]; then
-    echo "WARNING: package is ${SIZE_KIB} KiB, above the 30 MiB goal" >&2
+if [ "$SIZE_KIB" -gt 40960 ]; then
+    echo "WARNING: package is ${SIZE_KIB} KiB, above the 40 MiB goal" >&2
 else
-    echo "==> OK (${SIZE_KIB} KiB <= 30720 KiB)"
+    echo "==> OK (${SIZE_KIB} KiB <= 40960 KiB)"
 fi
