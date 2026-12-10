@@ -73,6 +73,18 @@ strip build/qemu-system-x86_64 build/qemu-img
 cp build/qemu-system-x86_64 build/qemu-img "$OUT_DIR/bin/"
 cp COPYING "$OUT_DIR/COPYING"
 
+# Firmware blobs (SeaBIOS, VGA option ROM, linuxboot, ...). QEMU refuses to
+# start a PC machine without them; the app passes -L <prefix>/share/qemu.
+# Only the x86 blobs are taken so the package stays small.
+if [ -d build/pc-bios ]; then BIOS_DIR=build/pc-bios; else BIOS_DIR="$SRC_DIR/pc-bios"; fi
+mkdir -p "$OUT_DIR/share/qemu"
+for f in bios-256k.bin bios.bin vgabios-stdvga.bin vgabios.bin vgabios-virtio.bin \
+         vgabios-cirrus.bin vgabios-qxl.bin vgabios-vmware.bin vgabios-bochs-display.bin \
+         linuxboot.bin linuxboot_dma.bin multiboot.bin pvh.bin kvmvapic.bin sgabios.bin; do
+    [ -e "$BIOS_DIR/$f" ] && cp -a "$BIOS_DIR/$f" "$OUT_DIR/share/qemu/"
+done
+ls -l "$OUT_DIR/share/qemu/"
+
 {
     echo "qemu_version: $QEMU_VERSION"
     echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"

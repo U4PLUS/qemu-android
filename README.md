@@ -25,8 +25,21 @@ The same script runs in `.github/workflows/build.yml`; every push produces the
 
 ## Use
 
+The artifact layout is:
+
 ```
-qemu-system-x86_64 \
+bin/qemu-system-x86_64
+bin/qemu-img
+share/qemu/           # pc-bios firmware blobs (SeaBIOS, VGA ROM, linuxboot)
+COPYING
+BUILD-INFO
+```
+
+QEMU must find the firmware, so pass `-L <prefix>/share/qemu` (or install the
+tree under the compiled-in datadir):
+
+```
+qemu-system-x86_64 -L share/qemu \
   -M pc -cpu max -smp 2 -m 2048 \
   -accel tcg,thread=multi \
   -kernel bzImage -initrd initramfs \
@@ -36,6 +49,8 @@ qemu-system-x86_64 \
   -device virtio-net-pci,netdev=n0 \
   -nographic
 ```
+
+Booting an ISO explicitly (`-cdrom ... -boot d`) also works, but needs `-L`.
 
 ## License
 
