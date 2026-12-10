@@ -71,6 +71,23 @@ tar -xJf /tmp/qemu.tar.xz -C "$SRC_DIR" --strip-components=1
 
 cd "$SRC_DIR"
 
+# Diagnostic: a static library whose objects are not built with -fPIC makes the
+# final "-static" link die with "read-only segment has dynamic relocations".
+# Probe each candidate so the log names the offender instead of failing late.
+echo "==> static link probe"
+printf 'int main(void){return 0;}\n' > /tmp/probe.c
+for lib in /usr/lib/libglib-2.0.a /usr/lib/libintl.a /usr/lib/libpcre2-8.a \
+           /usr/lib/libpixman-1.a /usr/lib/libz.a /usr/lib/libbz2.a \
+           /usr/lib/libslirp.a /usr/lib/libfdt.a; do
+    [ -f "$lib" ] || continue
+    if cc -static -o /tmp/probe /tmp/probe.c "$lib" -lm -pthread -lpthread 2>/tmp/probe.err; then
+        echo "  ok    $lib"
+    else
+        echo "  FAIL  $lib: $(tail -1 /tmp/probe.err)"
+    fi
+done
+rm -f /tmp/probe /tmp/probe.c /tmp/probe.err
+
 # Trim only what this app cannot use (GUI front-ends, docs, disassembler in the
 # monitor, libcurl/tpm) instead of cutting device models: a stripped-down build
 # is what made the 9.2.3 package fragile in the first place. Everything else
