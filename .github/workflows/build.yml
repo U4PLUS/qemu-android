@@ -137,7 +137,8 @@ jobs:
           rm -f serial.log
           ./out/bin/qemu-system-aarch64 -M virt -cpu max -m 1024 -smp 2 \
             -accel tcg,thread=multi -display none -serial file:serial.log \
-            -monitor none -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+            -monitor none -netdev user,id=n0 \
+            -device virtio-net-pci,netdev=n0,romfile= \
             -drive file=disk.qcow2,if=virtio,format=qcow2 \
             -kernel vmlinuz-virt -initrd initramfs-virt \
             -append "console=ttyAMA0 root=/dev/vda rw" > stderr.log 2>&1 &
