@@ -172,24 +172,30 @@ strip "build/$SYSTEM_BIN" build/qemu-img
 cp "build/$SYSTEM_BIN" build/qemu-img "$OUT_DIR/bin/"
 cp COPYING "$OUT_DIR/COPYING"
 
-# Firmware blobs (SeaBIOS, VGA option ROM, linuxboot, ...). QEMU refuses to
-# start a PC machine without them; the app passes -L <prefix>/share/qemu.
+# Option ROMs. The x86_64 package needs SeaBIOS and the VGA ROMs to start a PC
+# machine; the aarch64 package boots -M virt with -kernel and needs none of
+# that, but virtio-net-pci still asks for efi-virtio.rom (its PXE option ROM)
+# even when nothing network-boots, so those blobs have to travel as well.
+#
 # The release tarball ships them prebuilt in pc-bios/ (build/pc-bios is an
 # empty meson artefact and must not be preferred).
-#
-# aarch64-softmmu needs none of this: the guest boots with -M virt and
-# -kernel/-initrd, which loads everything from the command line.
+BIOS_SRC=""
 if [ "$SYS_ARCH" = x86_64 ]; then
-    BIOS_SRC=""
     for d in "$SRC_DIR/pc-bios" build/pc-bios; do
         if [ -e "$d/bios-256k.bin" ]; then BIOS_SRC="$d"; break; fi
     done
-    if [ -z "$BIOS_SRC" ]; then
-        echo "ERROR: no pc-bios directory with bios-256k.bin found" >&2
-        exit 1
-    fi
-    echo "==> firmware from $BIOS_SRC"
-    mkdir -p "$OUT_DIR/share/qemu"
+else
+    for d in "$SRC_DIR/pc-bios" build/pc-bios; do
+        if [ -e "$d/efi-virtio.rom" ]; then BIOS_SRC="$d"; break; fi
+    done
+fi
+if [ -z "$BIOS_SRC" ]; then
+    echo "ERROR: no pc-bios directory found in $SRC_DIR/pc-bios or build/pc-bios" >&2
+    exit 1
+fi
+echo "==> firmware from $BIOS_SRC"
+mkdir -p "$OUT_DIR/share/qemu"
+if [ "$SYS_ARCH" = x86_64 ]; then
     for f in bios-256k.bin bios.bin vgabios-stdvga.bin vgabios.bin vgabios-virtio.bin \
              vgabios-cirrus.bin vgabios-qxl.bin vgabios-vmware.bin vgabios-bochs-display.bin \
              linuxboot.bin linuxboot_dma.bin multiboot.bin multiboot_dma.bin pvh.bin \
@@ -197,8 +203,12 @@ if [ "$SYS_ARCH" = x86_64 ]; then
              efi-e1000.rom efi-e1000e.rom efi-rtl8139.rom efi-virtio.rom efi-vmxnet3.rom; do
         [ -e "$BIOS_SRC/$f" ] && cp -a "$BIOS_SRC/$f" "$OUT_DIR/share/qemu/"
     done
-    ls -l "$OUT_DIR/share/qemu/"
+else
+    for f in efi-e1000.rom efi-e1000e.rom efi-rtl8139.rom efi-virtio.rom efi-vmxnet3.rom; do
+        [ -e "$BIOS_SRC/$f" ] && cp -a "$BIOS_SRC/$f" "$OUT_DIR/share/qemu/"
+    done
 fi
+ls -l "$OUT_DIR/share/qemu/"
 
 {
     echo "qemu_version: $QEMU_VERSION"

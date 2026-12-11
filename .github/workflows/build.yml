@@ -140,7 +140,7 @@ jobs:
           ls -l initramfs.gz
 
           rm -f serial.log
-          ./out/bin/qemu-system-aarch64 -M virt -cpu max -m 256 -smp 1 \
+          ./out/bin/qemu-system-aarch64 -L out/share/qemu -M virt -cpu max -m 256 -smp 1 \
             -accel tcg,thread=multi -display none -serial file:serial.log \
             -monitor none -kernel vmlinuz-virt -initrd initramfs.gz \
             -append "console=ttyAMA0" > stderr.log 2>&1 &
