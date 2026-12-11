@@ -1,5 +1,8 @@
 #!/bin/sh
-# Build a minimal static QEMU (x86_64 system emulator) for Android arm64.
+# Build a static QEMU system emulator for Android arm64.
+#
+# QEMU_TARGET selects the guest architecture: x86_64-softmmu (PC + SeaBIOS) or
+# aarch64-softmmu (virt machine, -kernel direct boot, no firmware at all).
 #
 # Runs inside an aarch64 Alpine container: musl + static glib/pixman give a
 # single self-contained binary, which is what Android needs (no /lib musl,
@@ -7,10 +10,13 @@
 set -eu
 
 QEMU_VERSION="${QEMU_VERSION:-11.1.4}"
+QEMU_TARGET="${QEMU_TARGET:-x86_64-softmmu}"
+SYS_ARCH="${QEMU_TARGET%-softmmu}"
+SYSTEM_BIN="qemu-system-$SYS_ARCH"
 OUT_DIR="${OUT_DIR:-/src/out}"
 SRC_DIR="/tmp/qemu-$QEMU_VERSION"
 
-echo "==> QEMU $QEMU_VERSION"
+echo "==> QEMU $QEMU_VERSION for $QEMU_TARGET"
 
 apk add --no-cache \
     build-base meson ninja python3 perl bash flex bison pkgconf \
@@ -140,7 +146,7 @@ rm -f /tmp/probe /tmp/probe.c /tmp/probe.err
 # like upstream.
 echo "==> configure"
 ./configure \
-    --target-list=x86_64-softmmu \
+    --target-list="$QEMU_TARGET" \
     --static \
     --disable-pie \
     --enable-slirp \
@@ -157,47 +163,53 @@ echo "==> configure"
     --disable-werror
 
 echo "==> build"
-make -j"$(nproc)" qemu-system-x86_64 qemu-img
+make -j"$(nproc)" "$SYSTEM_BIN" qemu-img
 
 echo "==> install"
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/bin"
-strip build/qemu-system-x86_64 build/qemu-img
-cp build/qemu-system-x86_64 build/qemu-img "$OUT_DIR/bin/"
+strip "build/$SYSTEM_BIN" build/qemu-img
+cp "build/$SYSTEM_BIN" build/qemu-img "$OUT_DIR/bin/"
 cp COPYING "$OUT_DIR/COPYING"
 
 # Firmware blobs (SeaBIOS, VGA option ROM, linuxboot, ...). QEMU refuses to
 # start a PC machine without them; the app passes -L <prefix>/share/qemu.
 # The release tarball ships them prebuilt in pc-bios/ (build/pc-bios is an
 # empty meson artefact and must not be preferred).
-BIOS_SRC=""
-for d in "$SRC_DIR/pc-bios" build/pc-bios; do
-    if [ -e "$d/bios-256k.bin" ]; then BIOS_SRC="$d"; break; fi
-done
-if [ -z "$BIOS_SRC" ]; then
-    echo "ERROR: no pc-bios directory with bios-256k.bin found" >&2
-    exit 1
+#
+# aarch64-softmmu needs none of this: the guest boots with -M virt and
+# -kernel/-initrd, which loads everything from the command line.
+if [ "$SYS_ARCH" = x86_64 ]; then
+    BIOS_SRC=""
+    for d in "$SRC_DIR/pc-bios" build/pc-bios; do
+        if [ -e "$d/bios-256k.bin" ]; then BIOS_SRC="$d"; break; fi
+    done
+    if [ -z "$BIOS_SRC" ]; then
+        echo "ERROR: no pc-bios directory with bios-256k.bin found" >&2
+        exit 1
+    fi
+    echo "==> firmware from $BIOS_SRC"
+    mkdir -p "$OUT_DIR/share/qemu"
+    for f in bios-256k.bin bios.bin vgabios-stdvga.bin vgabios.bin vgabios-virtio.bin \
+             vgabios-cirrus.bin vgabios-qxl.bin vgabios-vmware.bin vgabios-bochs-display.bin \
+             linuxboot.bin linuxboot_dma.bin multiboot.bin multiboot_dma.bin pvh.bin \
+             kvmvapic.bin sgabios.bin \
+             efi-e1000.rom efi-e1000e.rom efi-rtl8139.rom efi-virtio.rom efi-vmxnet3.rom; do
+        [ -e "$BIOS_SRC/$f" ] && cp -a "$BIOS_SRC/$f" "$OUT_DIR/share/qemu/"
+    done
+    ls -l "$OUT_DIR/share/qemu/"
 fi
-echo "==> firmware from $BIOS_SRC"
-mkdir -p "$OUT_DIR/share/qemu"
-for f in bios-256k.bin bios.bin vgabios-stdvga.bin vgabios.bin vgabios-virtio.bin \
-         vgabios-cirrus.bin vgabios-qxl.bin vgabios-vmware.bin vgabios-bochs-display.bin \
-         linuxboot.bin linuxboot_dma.bin multiboot.bin multiboot_dma.bin pvh.bin \
-         kvmvapic.bin sgabios.bin \
-         efi-e1000.rom efi-e1000e.rom efi-rtl8139.rom efi-virtio.rom efi-vmxnet3.rom; do
-    [ -e "$BIOS_SRC/$f" ] && cp -a "$BIOS_SRC/$f" "$OUT_DIR/share/qemu/"
-done
-ls -l "$OUT_DIR/share/qemu/"
 
 {
     echo "qemu_version: $QEMU_VERSION"
     echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "build_host: $(uname -m) alpine $(cat /etc/alpine-release)"
     echo "libc: musl (static)"
-    echo "configure: --target-list=x86_64-softmmu --static --disable-pie --enable-slirp --disable-docs --disable-guest-agent --disable-gtk --disable-sdl --disable-vnc --disable-spice --disable-curses --disable-capstone --disable-curl --disable-tpm --disable-werror"
+    echo "target: $QEMU_TARGET"
+    echo "configure: --target-list=$QEMU_TARGET --static --disable-pie --enable-slirp --disable-docs --disable-guest-agent --disable-gtk --disable-sdl --disable-vnc --disable-spice --disable-curses --disable-capstone --disable-curl --disable-tpm --disable-werror"
 } > "$OUT_DIR/BUILD-INFO"
 
-{ cd "$OUT_DIR" && sha256sum bin/qemu-system-x86_64 bin/qemu-img; } >> "$OUT_DIR/BUILD-INFO"
+{ cd "$OUT_DIR" && sha256sum "bin/$SYSTEM_BIN" bin/qemu-img; } >> "$OUT_DIR/BUILD-INFO"
 
 echo "==> sizes"
 du -sh "$OUT_DIR" "$OUT_DIR"/bin/*

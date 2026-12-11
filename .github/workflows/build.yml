@@ -18,12 +18,29 @@ jobs:
   build:
     # Native arm64 runner: no QEMU-user emulation, so the build is fast.
     runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-softmmu
+            sysarch: x86_64
+          - target: aarch64-softmmu
+            sysarch: aarch64
     steps:
       - uses: actions/checkout@v4
 
       - name: Environment
         run: |
           echo "QEMU_VERSION=${{ github.event.inputs.qemu_version || '11.1.4' }}" >> "$GITHUB_ENV"
+          echo "QEMU_TARGET=${{ matrix.target }}" >> "$GITHUB_ENV"
+          echo "SYS_ARCH=${{ matrix.sysarch }}" >> "$GITHUB_ENV"
+          # The x86_64 package keeps its historical name so existing download
+          # URLs stay valid; the aarch64 guest build gets its own file name.
+          if [ "${{ matrix.sysarch }}" = x86_64 ]; then
+            echo "PKG=qemu-${{ github.event.inputs.qemu_version || '11.1.4' }}-aarch64-android.tar.gz" >> "$GITHUB_ENV"
+          else
+            echo "PKG=qemu-${{ github.event.inputs.qemu_version || '11.1.4' }}-aarch64-guest.tar.gz" >> "$GITHUB_ENV"
+          fi
           docker version --format '{{.Server.Arch}}'
 
       - name: Build static QEMU (aarch64 Alpine container)
@@ -32,25 +49,27 @@ jobs:
             -v "$PWD:/src" \
             -w /src \
             -e QEMU_VERSION \
+            -e QEMU_TARGET \
             alpine:3.22 \
             sh scripts/build.sh
 
       - name: Smoke test
         run: |
-          ./out/bin/qemu-system-x86_64 --version
-          ./out/bin/qemu-system-x86_64 -machine help | head -5
+          ./out/bin/qemu-system-$SYS_ARCH --version
           ./out/bin/qemu-img --version
-          file out/bin/qemu-system-x86_64
+          file out/bin/qemu-system-$SYS_ARCH
           # User-mode networking must be compiled in: without static libslirp
           # QEMU fails at startup with "network backend 'user' is not compiled".
-          timeout 5 ./out/bin/qemu-system-x86_64 -M pc -m 64 -display none \
+          if [ "$SYS_ARCH" = x86_64 ]; then MACHINE=pc; else MACHINE=virt; fi
+          timeout 5 ./out/bin/qemu-system-$SYS_ARCH -M "$MACHINE" -m 64 -display none \
             -serial none -monitor none -netdev user,id=n0 \
             -device virtio-net-pci,netdev=n0 -S > /tmp/netuser.log 2>&1 || true
           if grep -qi "not compiled\|not supported" /tmp/netuser.log; then
             cat /tmp/netuser.log; exit 1
           fi
 
-      - name: Boot smoke test (Alpine virt ISO)
+      - name: Boot smoke test (Alpine virt ISO, x86_64)
+        if: matrix.sysarch == 'x86_64'
         run: |
           # Same argv as the app: if the guest never reaches the login prompt the
           # release must not be published.
@@ -86,19 +105,74 @@ jobs:
           tail -20 stderr.log || true
           [ "$ok" = 1 ] || { echo "ERROR: guest never reached the login prompt" >&2; exit 1; }
 
+      - name: Boot smoke test (ext4 rootfs on virt, aarch64)
+        if: matrix.sysarch == 'aarch64'
+        run: |
+          # Exactly what the app does: an ext4 image built from the Alpine
+          # minirootfs is attached as vda and the guest boots with -M virt and
+          # -kernel/-initrd, console on ttyAMA0. If no login prompt appears the
+          # release must not be published.
+          base=https://mirrors.tuna.tsinghua.edu.cn/alpine/latest-stable/releases/aarch64/netboot
+          curl -fsSL --retry 5 -o vmlinuz-virt "$base/vmlinuz-virt"
+          curl -fsSL --retry 5 -o initramfs-virt "$base/initramfs-virt"
+          ls -l vmlinuz-virt initramfs-virt
+
+          release=https://mirrors.tuna.tsinghua.edu.cn/alpine/latest-stable/releases/aarch64
+          rootfs=$(curl -fsSL --retry 5 "$release/latest-releases.yaml" \
+                   | grep -o 'alpine-minirootfs-[0-9.]*-aarch64\.tar\.gz' | head -1)
+          [ -n "$rootfs" ] || rootfs=alpine-minirootfs-3.25.0-aarch64.tar.gz
+          echo "rootfs: $rootfs"
+          curl -fsSL --retry 5 -o rootfs.tar.gz "$release/$rootfs"
+
+          rm -rf rootdir && mkdir rootdir
+          sudo tar -xzf rootfs.tar.gz -C rootdir
+          sudo sh -c 'echo "ttyAMA0::respawn:/sbin/getty -L 115200 ttyAMA0 vt100" >> rootdir/etc/inittab'
+          sudo sh -c 'echo "root::0:0:99999:7:::" > rootdir/etc/shadow'
+          sudo rm -f rootdir/etc/resolv.conf
+          sudo sh -c 'echo "nameserver 10.0.2.3" > rootdir/etc/resolv.conf'
+          sudo mke2fs -q -F -t ext4 -L alpine -d rootdir rootfs.raw 2G
+          ls -l rootfs.raw
+          ./out/bin/qemu-img convert -O qcow2 rootfs.raw disk.qcow2
+
+          rm -f serial.log
+          ./out/bin/qemu-system-aarch64 -M virt -cpu max -m 1024 -smp 2 \
+            -accel tcg,thread=multi -display none -serial file:serial.log \
+            -monitor none -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+            -drive file=disk.qcow2,if=virtio,format=qcow2 \
+            -kernel vmlinuz-virt -initrd initramfs-virt \
+            -append "console=ttyAMA0 root=/dev/vda rw" > stderr.log 2>&1 &
+          pid=$!
+
+          ok=""
+          for i in $(seq 1 40); do
+            sleep 10
+            if grep -q "login:" serial.log 2>/dev/null; then ok=1; break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then echo "qemu exited early"; break; fi
+            echo "  ${i}0s: $(wc -c < serial.log) bytes"
+          done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+
+          echo "--- serial ---"
+          tail -30 serial.log || true
+          echo "--- stderr ---"
+          tail -20 stderr.log || true
+          [ "$ok" = 1 ] || { echo "ERROR: aarch64 guest never reached the login prompt" >&2; exit 1; }
+
       - name: Package
         run: |
-          tar -czf "qemu-$QEMU_VERSION-aarch64-android.tar.gz" -C out .
+          tar -czf "$PKG" -C out .
+          ls -l "$PKG"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: qemu-aarch64-android
-          path: qemu-*-aarch64-android.tar.gz
+          name: qemu-${{ matrix.sysarch }}-guest
+          path: qemu-*.tar.gz
           if-no-files-found: error
 
       - name: Publish tagged release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: qemu-*-aarch64-android.tar.gz
+          files: qemu-*.tar.gz
           generate_release_notes: true
