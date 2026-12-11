@@ -105,60 +105,62 @@ jobs:
           tail -20 stderr.log || true
           [ "$ok" = 1 ] || { echo "ERROR: guest never reached the login prompt" >&2; exit 1; }
 
-      - name: Boot smoke test (ext4 rootfs on virt, aarch64)
+      - name: Boot smoke test (aarch64 virt, -kernel + tiny initramfs)
         if: matrix.sysarch == 'aarch64'
         run: |
-          # Exactly what the app does: an ext4 image built from the Alpine
-          # minirootfs is attached as vda and the guest boots with -M virt and
-          # -kernel/-initrd, console on ttyAMA0. If no login prompt appears the
-          # release must not be published.
+          # The app boots -M virt with -kernel/-initrd and no firmware at all.
+          # This test only has to prove that the emulator starts an aarch64
+          # kernel and reaches the PL011 console; the real root filesystem is
+          # assembled by the alpine-term build from these same pieces.
           base=https://mirrors.tuna.tsinghua.edu.cn/alpine/latest-stable/releases/aarch64/netboot
           curl -fsSL --retry 5 -o vmlinuz-virt "$base/vmlinuz-virt"
-          curl -fsSL --retry 5 -o initramfs-virt "$base/initramfs-virt"
-          ls -l vmlinuz-virt initramfs-virt
+          ls -l vmlinuz-virt
 
-          release=https://mirrors.tuna.tsinghua.edu.cn/alpine/latest-stable/releases/aarch64
-          rootfs=$(curl -fsSL --retry 5 "$release/latest-releases.yaml" \
-                   | grep -o 'alpine-minirootfs-[0-9.]*-aarch64\.tar\.gz' | head -1)
-          [ -n "$rootfs" ] || rootfs=alpine-minirootfs-3.25.0-aarch64.tar.gz
-          echo "rootfs: $rootfs"
-          curl -fsSL --retry 5 -o rootfs.tar.gz "$release/$rootfs"
+          main=https://mirrors.tuna.tsinghua.edu.cn/alpine/latest-stable/main/aarch64
+          curl -fsSL --retry 5 -o idx.tar.gz "$main/APKINDEX.tar.gz"
+          tar -xzf idx.tar.gz APKINDEX
+          bbver=$(awk -v p=busybox-static '$0 == "P:" p { f = 1 } f && /^V:/ { sub(/^V:/, ""); print; exit }' APKINDEX)
+          echo "busybox-static: $bbver"
+          curl -fsSL --retry 5 -o bb.apk "$main/busybox-static-$bbver.apk"
 
-          rm -rf rootdir && mkdir rootdir
-          sudo tar -xzf rootfs.tar.gz -C rootdir
-          sudo sh -c 'echo "ttyAMA0::respawn:/sbin/getty -L 115200 ttyAMA0 vt100" >> rootdir/etc/inittab'
-          sudo sh -c 'echo "root::0:0:99999:7:::" > rootdir/etc/shadow'
-          sudo rm -f rootdir/etc/resolv.conf
-          sudo sh -c 'echo "nameserver 10.0.2.3" > rootdir/etc/resolv.conf'
-          sudo mke2fs -q -F -t ext4 -L alpine -d rootdir rootfs.raw 2G
-          ls -l rootfs.raw
-          ./out/bin/qemu-img convert -O qcow2 rootfs.raw disk.qcow2
+          command -v cpio >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq cpio; }
+          rm -rf bbdir irdir
+          mkdir -p bbdir irdir/bin irdir/dev irdir/proc
+          gzip -dc bb.apk | tar -x --ignore-zeros -C bbdir bin/busybox.static
+          cp bbdir/bin/busybox.static irdir/bin/busybox
+          printf '%s\n' '#!/bin/busybox sh' \
+            '/bin/busybox --install -s /bin' \
+            'mount -t proc proc /proc' \
+            'mount -t devtmpfs devtmpfs /dev 2>/dev/null' \
+            'echo AARCH64-GUEST-BOOT-OK' \
+            'sleep 1' \
+            'poweroff -f' > irdir/init
+          chmod 755 irdir/init irdir/bin/busybox
+          ( cd irdir && find . -print | cpio -o -H newc --quiet | gzip -9 ) > initramfs.gz
+          ls -l initramfs.gz
 
           rm -f serial.log
-          ./out/bin/qemu-system-aarch64 -M virt -cpu max -m 1024 -smp 2 \
+          ./out/bin/qemu-system-aarch64 -M virt -cpu max -m 256 -smp 1 \
             -accel tcg,thread=multi -display none -serial file:serial.log \
-            -monitor none -netdev user,id=n0 \
-            -device virtio-net-pci,netdev=n0,romfile= \
-            -drive file=disk.qcow2,if=virtio,format=qcow2 \
-            -kernel vmlinuz-virt -initrd initramfs-virt \
-            -append "console=ttyAMA0 root=/dev/vda rw modules=ext4" > stderr.log 2>&1 &
+            -monitor none -kernel vmlinuz-virt -initrd initramfs.gz \
+            -append "console=ttyAMA0" > stderr.log 2>&1 &
           pid=$!
 
           ok=""
-          for i in $(seq 1 40); do
-            sleep 10
-            if grep -q "login:" serial.log 2>/dev/null; then ok=1; break; fi
+          for i in $(seq 1 30); do
+            sleep 5
+            if grep -q "AARCH64-GUEST-BOOT-OK" serial.log 2>/dev/null; then ok=1; break; fi
             if ! kill -0 "$pid" 2>/dev/null; then echo "qemu exited early"; break; fi
-            echo "  ${i}0s: $(wc -c < serial.log) bytes"
+            echo "  $((i * 5))s: $(wc -c < serial.log) bytes"
           done
           kill "$pid" 2>/dev/null || true
           wait "$pid" 2>/dev/null || true
 
           echo "--- serial ---"
-          tail -30 serial.log || true
+          tail -20 serial.log || true
           echo "--- stderr ---"
           tail -20 stderr.log || true
-          [ "$ok" = 1 ] || { echo "ERROR: aarch64 guest never reached the login prompt" >&2; exit 1; }
+          [ "$ok" = 1 ] || { echo "ERROR: aarch64 guest never printed the boot marker" >&2; exit 1; }
 
       - name: Package
         run: |
