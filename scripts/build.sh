@@ -37,6 +37,51 @@ SLIRP_VERSION=4.9.1
 rm -rf "/tmp/libslirp-$SLIRP_VERSION"
 curl -fsSL "https://gitlab.freedesktop.org/slirp/libslirp/-/archive/v$SLIRP_VERSION/libslirp-v$SLIRP_VERSION.tar.gz" -o /tmp/libslirp.tar.gz
 tar -xzf /tmp/libslirp.tar.gz -C /tmp
+
+# Android/Termux has no /etc/resolv.conf at all, so slirp's DNS proxy ends up with
+# no upstream nameserver and every lookup inside the guest fails with
+# "wget: bad address ..." / "DNS: transient error". Patch libslirp so the app can
+# hand the nameservers in through $SLIRP_DNS (comma separated), which is checked
+# before the (missing) resolv.conf.
+echo "==> patching libslirp for SLIRP_DNS"
+python3 - "/tmp/libslirp-v$SLIRP_VERSION/src/slirp.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+src = open(path).read()
+anchor = '    f = fopen(RESOLV_CONF_PATH, "r");'
+patch = '''    /* Android/Termux: no /etc/resolv.conf, so take the upstream from the env. */
+    {
+        const char *env_dns = getenv("SLIRP_DNS");
+        if (env_dns && *env_dns) {
+            char *dup = strdup(env_dns);
+            char *save = NULL;
+            char *tok;
+
+            if (!dup)
+                return -1;
+            for (tok = strtok_r(dup, ",", &save); tok && found <= 3;
+                 tok = strtok_r(NULL, ",", &save)) {
+                if (!try_and_setdns_server(af, found, 0, tok, pdns_addr,
+                                           cached_addr, addrlen, scope_id,
+                                           cached_scope_id, cached_time))
+                    continue;
+                found++;
+            }
+            free(dup);
+            return found ? 0 : -1;
+        }
+    }
+
+'''
+if anchor not in src:
+    raise SystemExit("libslirp patch anchor not found")
+if "SLIRP_DNS" not in src:
+    src = src.replace(anchor, patch + anchor, 1)
+    open(path, "w").write(src)
+print("libslirp patched")
+PY
+
 (
     cd "/tmp/libslirp-v$SLIRP_VERSION"
     meson setup build --buildtype=release --default-library=static --prefix=/usr
