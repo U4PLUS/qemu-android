@@ -141,7 +141,7 @@ jobs:
             -device virtio-net-pci,netdev=n0,romfile= \
             -drive file=disk.qcow2,if=virtio,format=qcow2 \
             -kernel vmlinuz-virt -initrd initramfs-virt \
-            -append "console=ttyAMA0 root=/dev/vda rw" > stderr.log 2>&1 &
+            -append "console=ttyAMA0 root=/dev/vda rw modules=ext4" > stderr.log 2>&1 &
           pid=$!
 
           ok=""
